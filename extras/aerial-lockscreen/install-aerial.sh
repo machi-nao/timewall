@@ -1,5 +1,9 @@
 #!/bin/bash
-# Install the Aerial (video) lock screen patch for pearOS NiceC0re
+# Install the Aerial (video) lock screen patch.
+# Supported lock screen files:
+#   - the pearOS NiceC0re / Plasma 6.7 style file (matched by BASE.sha256)
+#   - a Plasma 6.8 style file (matched by anchors, see patch-plasma68.py)
+# If neither matches, nothing is changed.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIR="${LOCKSCREEN_DIR:-/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen}"
@@ -16,7 +20,7 @@ install_watcher() {
   install -m 755 "$HERE/aerial-lockframe-watcher.sh" "$HOME/.local/bin/"
   install -m 644 "$HERE/aerial-lockframe-watcher.service" "$HOME/.config/systemd/user/"
   systemctl --user daemon-reload
-  if pgrep -f lock-chime-watcher.py >/dev/null 2>&1; then
+  if pgrep -f lock-chime-watcher.py >/dev/null 2>&1 && grep -q lockframe "$HOME/lock-chime-watcher.py" 2>/dev/null; then
     echo "A lock chime watcher is running and already hands over the frame."
     echo "The frame watcher was installed but not enabled."
   else
@@ -25,7 +29,6 @@ install_watcher() {
   fi
 }
 
-command -v patch >/dev/null || { echo "patch is required: sudo pacman -S patch"; exit 1; }
 [ -f "$TARGET" ] || { echo "Not found: $TARGET"; exit 1; }
 
 if grep -q "aerialPlayer" "$TARGET"; then
@@ -36,18 +39,25 @@ fi
 
 want="$(cat "$HERE/BASE.sha256")"
 have="$(sha256sum "$TARGET" | cut -d' ' -f1)"
-if [ "$want" != "$have" ]; then
-  echo "Your lock screen file is different from the one this patch was made for."
-  echo "Aerial was NOT installed (nothing was changed)."
-  echo "  expected: $want"
-  echo "  found:    $have"
-  exit 1
-fi
-
 TMPD="$(mktemp -d)"
-if ! sed "s#@HOME@#$HOME#g" "$HERE/LockScreenUi.qml.patch" | patch -s -o "$TMPD/new.qml" "$TARGET"; then
+
+if [ "$want" = "$have" ]; then
+  command -v patch >/dev/null || { rm -rf "$TMPD"; echo "patch is required: sudo pacman -S patch"; exit 1; }
+  echo "Lock screen file matches the pearOS / Plasma 6.7 style. Using the classic patch."
+  if ! sed "s#@HOME@#$HOME#g" "$HERE/LockScreenUi.qml.patch" | patch -s -o "$TMPD/new.qml" "$TARGET"; then
+    rm -rf "$TMPD"
+    echo "The patch did not apply. Nothing was changed."
+    exit 1
+  fi
+elif command -v python3 >/dev/null && python3 "$HERE/patch-plasma68.py" "$TARGET" "$TMPD/new.qml" "$HOME" >/dev/null 2>&1; then
+  echo "Lock screen file looks like the Plasma 6.8 style. Using the 6.8 patch."
+else
   rm -rf "$TMPD"
-  echo "The patch did not apply. Nothing was changed."
+  echo "Your lock screen file is not one this patch was made for."
+  echo "Aerial was NOT installed (nothing was changed)."
+  echo "  expected (classic): $want"
+  echo "  found:              $have"
+  echo "Please report your Plasma version: pacman -Q plasma-desktop"
   exit 1
 fi
 
