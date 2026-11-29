@@ -376,6 +376,8 @@ def set_wallpaper(path):
 
 
 # ---------- 画面 ----------
+from PyQt6.QtWidgets import QScrollArea as _SA, QApplication as _QA
+
 class DeskTab(QWidget):
     def __init__(self, n, conf):
         super().__init__()
@@ -713,7 +715,9 @@ class Main(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(t("title"))
-        self.resize(760, 900)
+        scr = _QA.primaryScreen().availableGeometry()
+        self.resize(min(760, scr.width() - 40),
+                    min(900, scr.height() - 100))
         self.cfg = load()
         self.lang_setting = self.cfg.get("language", "auto")
 
@@ -776,6 +780,18 @@ class Main(QMainWindow):
         b_apply.clicked.connect(self.apply)
         b_close.clicked.connect(self.close)
 
+    def _scroll_for(self, i):
+        sc = getattr(self, "_scrolls", None)
+        if sc is None:
+            sc = self._scrolls = {}
+        if i not in sc:
+            a = _SA()
+            a.setWidgetResizable(True)
+            a.setFrameShape(_SA.Shape.NoFrame)
+            a.setWidget(self.tabs[i])
+            sc[i] = a
+        return sc[i]
+
     def closeEvent(self, e):
         if ACTIVE[0] is not None:
             ACTIVE[0].stop_preview()
@@ -784,7 +800,7 @@ class Main(QMainWindow):
     def show_tabs(self, n):
         self.nb.clear()
         for i in range(1, n + 1):
-            self.nb.addTab(self.tabs[i], t("tab", n=i))
+            self.nb.addTab(self._scroll_for(i), t("tab", n=i))
 
     def change_count(self):
         try:
